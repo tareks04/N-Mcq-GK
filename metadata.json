@@ -1,0 +1,6 @@
+{
+  "name": "Medi GK Prep",
+  "description": "Chapter-wise medical and admission General Knowledge MCQ quiz trainer with instant Bengali explanations, negative marking mock exams, score tracking, and calibrated readiness evaluation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

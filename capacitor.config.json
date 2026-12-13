@@ -1,0 +1,12 @@
+{
+  "appId": "com.medigk.prep",
+  "appName": "Medi GK Prep",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#F8FAFC"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

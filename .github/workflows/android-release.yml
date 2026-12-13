@@ -1,0 +1,155 @@
+name: Build and Release Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional release tag (defaults to v1.0.<run_number>)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build & Publish Medi GK Prep APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Build web bundle
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Determine version and release tag
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+            VERSION="${TAG#v}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+            VERSION="${TAG#v}"
+          else
+            VERSION="1.0.${{ github.run_number }}"
+            TAG="v${VERSION}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure APK signing keystore
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="${{ runner.temp }}/release-keystore.jks"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
+            echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+            echo "keystore_password=${KEYSTORE_PASS}" >> "$GITHUB_OUTPUT"
+            echo "key_alias=${KEY_ALIAS}" >> "$GITHUB_OUTPUT"
+            echo "key_password=${KEY_PASS}" >> "$GITHUB_OUTPUT"
+          else
+            # Generate an installable RSA-2048 signing keystore when repo secrets are not set
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias medigkprep \
+              -storepass medigkprep123 \
+              -keypass medigkprep123 \
+              -dname "CN=Medi GK Prep, OU=Mobile, O=MediGK, L=Dhaka, ST=Dhaka, C=BD"
+            echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+            echo "keystore_password=medigkprep123" >> "$GITHUB_OUTPUT"
+            echo "key_alias=medigkprep" >> "$GITHUB_OUTPUT"
+            echo "key_password=medigkprep123" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build signed release APK
+        working-directory: android
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_NAME: ${{ steps.meta.outputs.version }}
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ steps.signing.outputs.keystore_password }}
+          ANDROID_KEY_ALIAS: ${{ steps.signing.outputs.key_alias }}
+          ANDROID_KEY_PASSWORD: ${{ steps.signing.outputs.key_password }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Package APK asset
+        shell: bash
+        run: |
+          mkdir -p release-artifacts
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "Expected signed release APK not found at $APK_SRC"
+            exit 1
+          fi
+          cp "$APK_SRC" "release-artifacts/MediGKPrep-${{ steps.meta.outputs.tag }}.apk"
+          ls -lh release-artifacts/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediGKPrep-${{ steps.meta.outputs.tag }}-apk
+          path: release-artifacts/*.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: Medi GK Prep ${{ steps.meta.outputs.tag }}
+          body: |
+            Automated Android APK release for **Medi GK Prep** (all 18 chapters / 835 MCQs with instant Bengali explanations and offline quiz support).
+
+            Install `MediGKPrep-${{ steps.meta.outputs.tag }}.apk` directly on Android 7.0+ devices.
+          files: release-artifacts/*.apk
+          generate_release_notes: true
+          make_latest: true

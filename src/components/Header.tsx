@@ -1,0 +1,156 @@
+import { useState } from 'react';
+import { BookOpenCheck, Menu, X } from 'lucide-react';
+
+export type AppView =
+  | 'chapters'
+  | 'mock-builder'
+  | 'mistakes'
+  | 'progress'
+  | 'browse'
+  | 'quiz'
+  | 'results';
+
+interface HeaderProps {
+  activeView: AppView;
+  onNavigate: (view: Exclude<AppView, 'quiz' | 'results'>) => void;
+  onQuickStartMock: () => void;
+  mistakesCount: number;
+}
+
+const NAV_ITEMS: Array<{ id: Exclude<AppView, 'quiz' | 'results'>; label: string }> = [
+  { id: 'chapters', label: 'Chapters' },
+  { id: 'mock-builder', label: 'Mock Exam' },
+  { id: 'mistakes', label: 'Mistakes' },
+  { id: 'progress', label: 'Progress' },
+  { id: 'browse', label: 'Browse MCQs' },
+];
+
+export function Header({
+  activeView,
+  onNavigate,
+  onQuickStartMock,
+  mistakesCount,
+}: HeaderProps) {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const handleNav = (view: Exclude<AppView, 'quiz' | 'results'>) => {
+    setMobileMenuOpen(false);
+    onNavigate(view);
+  };
+
+  const isMobileQuiz = activeView === 'quiz';
+
+  return (
+    <header className="sticky top-0 z-30 shrink-0 border-b border-[#E2E8F0] bg-[#FFFFFF] md:bg-[#FFFFFF]/95 md:backdrop-blur-sm dark:border-[#1E293B] dark:bg-[#131C2E] md:dark:bg-[#131C2E]/95">
+      <div
+        aria-hidden="true"
+        className="h-[max(env(safe-area-inset-top,0px),32px)] w-full bg-[#FFFFFF] md:hidden dark:bg-[#131C2E]"
+      />
+      <div
+        className={`mx-auto h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-8 sm:px-6 ${
+          isMobileQuiz ? 'hidden md:flex' : 'flex'
+        }`}
+      >
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileMenuOpen}
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg border border-[#E2E8F0] text-[#0F172A] hover:bg-[#F1F5F9] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] md:hidden dark:border-[#334155] dark:text-[#F1F5F9] dark:hover:bg-[#1B263B]"
+          >
+            {mobileMenuOpen ? (
+              <X className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Menu className="h-5 w-5" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNav('chapters')}
+            className="flex min-h-[44px] shrink-0 items-center gap-2 text-left whitespace-nowrap text-[#0F172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] sm:gap-2.5 dark:text-[#F1F5F9]"
+          >
+            <BookOpenCheck className="h-5 w-5 shrink-0 text-[#0D9488] dark:text-[#14B8A6]" aria-hidden="true" />
+            <span className="font-display text-base font-bold tracking-tight sm:text-lg">
+              Medi GK Prep
+            </span>
+          </button>
+        </div>
+
+        <nav
+          aria-label="Primary navigation"
+          className="hidden items-center gap-6 md:flex lg:gap-8"
+        >
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeView === item.id;
+            const label =
+              item.id === 'mistakes' && mistakesCount > 0
+                ? `${item.label} (${mistakesCount})`
+                : item.label;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNav(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                className={`min-h-[44px] shrink-0 whitespace-nowrap border-b-2 px-1 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] ${
+                  isActive
+                    ? 'border-[#0D9488] text-[#0F172A] dark:border-[#14B8A6] dark:text-[#F1F5F9]'
+                    : 'border-transparent text-[#475569] hover:text-[#0F172A] dark:text-[#CBD5E1] dark:hover:text-[#F1F5F9]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              onQuickStartMock();
+            }}
+            className="min-h-[40px] shrink-0 whitespace-nowrap rounded-lg bg-[#0D9488] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#0F766E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] sm:min-h-[44px] sm:px-4 sm:text-sm dark:bg-[#14B8A6] dark:text-[#0B1120] dark:hover:bg-[#2DD4BF]"
+          >
+            Start Mock Exam
+          </button>
+        </div>
+      </div>
+
+      {mobileMenuOpen && (
+        <nav
+          aria-label="Mobile navigation"
+          className="border-t border-[#E2E8F0] bg-[#FFFFFF] px-4 py-2 md:hidden dark:border-[#1E293B] dark:bg-[#131C2E]"
+        >
+          <div className="grid grid-cols-2 gap-1.5">
+            {NAV_ITEMS.map((item) => {
+              const isActive = activeView === item.id;
+              const label =
+                item.id === 'mistakes' && mistakesCount > 0
+                  ? `${item.label} (${mistakesCount})`
+                  : item.label;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNav(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`min-h-[44px] rounded-lg px-3 py-2 text-left text-sm font-medium transition-colors ${
+                    isActive
+                      ? 'bg-[#F1F5F9] text-[#0D9488] dark:bg-[#1B263B] dark:text-[#14B8A6]'
+                      : 'text-[#475569] hover:bg-[#F8FAFC] dark:text-[#CBD5E1] dark:hover:bg-[#1B263B]/60'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+    </header>
+  );
+}
