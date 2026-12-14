@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import {
   createUserWithEmailAndPassword,
   getRedirectResult,
+  GoogleAuthProvider,
   onAuthStateChanged,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -149,12 +153,15 @@ export default function App() {
   useEffect(() => {
     let stillMounted = true;
 
-    // Complete any Google redirect fallback and surface redirect-time errors.
-    void getRedirectResult(auth).catch((err) => {
-      if (stillMounted) {
-        setAuthError(mapFirebaseAuthError(err));
-      }
-    });
+    // Redirect auth is used only on the website. Native Android uses
+    // the Google account chooser through the Capacitor Firebase plugin.
+    if (!Capacitor.isNativePlatform()) {
+      void getRedirectResult(auth).catch((err) => {
+        if (stillMounted) {
+          setAuthError(mapFirebaseAuthError(err));
+        }
+      });
+    }
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       authUidRef.current = user?.uid ?? null;
@@ -580,6 +587,24 @@ export default function App() {
     setAuthError(null);
     setAuthSubmitting(true);
     try {
+      if (Capacitor.isNativePlatform()) {
+        // Android WebViews cannot reliably complete Firebase's web popup flow.
+        // Open Google's native account chooser, then sign the same user into the
+        // Firebase JS SDK so Firestore/cloud sync uses the same authenticated UID.
+        const nativeResult = await FirebaseAuthentication.signInWithGoogle();
+        const idToken = nativeResult.credential?.idToken;
+        if (!idToken) {
+          throw new Error(
+            'Google Sign-In did not return an ID token. Check the Android Firebase app, SHA-1 fingerprint, and google-services.json.',
+          );
+        }
+
+        const credential = GoogleAuthProvider.credential(idToken);
+        await signInWithCredential(auth, credential);
+        return;
+      }
+
+      // Standard browser OAuth remains unchanged for the website.
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const code =
@@ -590,9 +615,9 @@ export default function App() {
           ? (err as { code: string }).code
           : '';
 
-      // Some browsers block popups even after the user explicitly clicks the button.
-      // Fall back to Firebase's full-page OAuth redirect in that case.
-      if (code === 'auth/popup-blocked') {
+      // Some browsers block the popup even after the user explicitly clicks.
+      // Keep the browser-only redirect fallback for the website.
+      if (!Capacitor.isNativePlatform() && code === 'auth/popup-blocked') {
         try {
           await signInWithRedirect(auth, googleProvider);
           return;
@@ -610,6 +635,9 @@ export default function App() {
 
   const handleSignOut = useCallback(async () => {
     try {
+      if (Capacitor.isNativePlatform()) {
+        await FirebaseAuthentication.signOut();
+      }
       await signOut(auth);
       setActiveQuizConfig(null);
       setLastAttempt(null);
@@ -618,6 +646,7 @@ export default function App() {
       setView('chapters');
     } catch (err) {
       console.error('Sign out failed:', err);
+      setAuthError(mapFirebaseAuthError(err));
     }
   }, []);
 
