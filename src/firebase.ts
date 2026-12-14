@@ -1,12 +1,35 @@
+import { Capacitor } from '@capacitor/core';
 import { initializeApp } from 'firebase/app';
-import { GoogleAuthProvider, getAuth } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
+
+// Capacitor's WebView needs explicit IndexedDB persistence. This keeps the
+// JavaScript Firebase session (used by Firestore and cloud sync) across app restarts.
+export const auth = (() => {
+  if (!Capacitor.isNativePlatform()) {
+    return getAuth(app);
+  }
+
+  try {
+    return initializeAuth(app, {
+      persistence: indexedDBLocalPersistence,
+    });
+  } catch {
+    // Handles hot reloads where Firebase Auth was already initialized.
+    return getAuth(app);
+  }
+})();
+
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
