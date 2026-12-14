@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
   return {
+    // GitHub Pages serves project sites from /<repo-name>/; keep root paths for APK/local builds.
+    base: process.env.GITHUB_PAGES === 'true' ? '/N-Mcq-GK/' : '/',
     plugins: [
       react(),
       tailwindcss(),
