@@ -31,6 +31,8 @@ const PRIORITY_LABELS: Record<string, { label: string; guidance: string }> = {
 };
 
 export function ReadinessCard({ title, subtitle, payload }: ReadinessCardProps) {
+  // GitHub Pages is static hosting; the Gemini API endpoint lives in server.ts and needs a backend.
+  const isStaticProjectSite = import.meta.env.BASE_URL !== '/';
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [evaluation, setEvaluation] = useState<ReadinessEvaluation | null>(null);
@@ -93,10 +95,12 @@ export function ReadinessCard({ title, subtitle, payload }: ReadinessCardProps) 
         <button
           type="button"
           onClick={runEvaluation}
-          disabled={loading}
+          disabled={loading || isStaticProjectSite}
           className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-4 py-2 text-sm font-semibold text-[#0F172A] transition-colors hover:border-[#0D9488] hover:text-[#0D9488] disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] dark:border-[#334155] dark:bg-[#1B263B] dark:text-[#F1F5F9] dark:hover:border-[#14B8A6] dark:hover:text-[#14B8A6]"
         >
-          {loading ? (
+          {isStaticProjectSite ? (
+            <span>Server Required</span>
+          ) : loading ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
               <span>Evaluating...</span>
@@ -111,6 +115,22 @@ export function ReadinessCard({ title, subtitle, payload }: ReadinessCardProps) 
           )}
         </button>
       </div>
+
+
+      {isStaticProjectSite && (
+        <div
+          role="status"
+          className="mt-4 flex items-start gap-2.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] p-3.5 text-sm text-[#475569] dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#CBD5E1]"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">AI readiness scoring needs a backend</p>
+            <p className="mt-0.5 text-xs leading-relaxed sm:text-sm">
+              GitHub Pages can host the quiz, practice exams, bookmarks, and local progress, but it cannot run the Gemini API server. This assessment will be available when a backend service is connected.
+            </p>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div
