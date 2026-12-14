@@ -133,15 +133,32 @@ export function mapFirebaseAuthError(error: unknown): string {
     case 'auth/weak-password':
       return 'Choose a stronger password (at least 6 characters).';
     case 'auth/operation-not-allowed':
-      return 'Phone/Password sign-in is disabled in Firebase Console. Enable the Email/Password provider under Authentication -> Sign-in method, or use Continue with Google below.';
+      return 'This sign-in method is disabled in Firebase. Enable Google under Authentication -> Sign-in method for Google login, or Email/Password for phone-and-password accounts.';
+    case 'auth/unauthorized-domain':
+      return 'This website domain is not authorized in Firebase. Add tareks04.github.io under Authentication -> Settings -> Authorized domains.';
+    case 'auth/invalid-oauth-client-id':
+      return 'Firebase Google OAuth client is invalid or out of sync. Re-enable Google in Firebase Authentication and verify the Web OAuth client ID and secret.';
+    case 'auth/unauthorized-continue-uri':
+      return 'The sign-in return URL is not authorized. Add this website domain under Firebase Authentication -> Settings -> Authorized domains.';
+    case 'auth/invalid-api-key':
+    case 'auth/app-not-authorized':
+      return 'Firebase rejected this app configuration. Verify the Firebase Web API key and that this web app belongs to project plasma-epoch-h6t0w.';
+    case 'auth/account-exists-with-different-credential':
+      return 'An account already exists with this email using another sign-in method. Sign in with that method first, then link Google from the same account.';
+    case 'auth/user-disabled':
+      return 'This Firebase account has been disabled. Contact the app administrator.';
     case 'auth/too-many-requests':
       return 'Too many failed attempts. Wait a few minutes before trying again.';
     case 'auth/popup-closed-by-user':
-      return 'Google sign-in popup was closed before completing login.';
+      return 'Google sign-in popup was closed before completing login. Click Continue with Google and finish the Google prompt.';
     case 'auth/popup-blocked':
-      return 'Browser blocked the sign-in popup. Allow popups for this site and try again.';
+      return 'The browser blocked the Google sign-in popup. The app will try a full-page redirect instead.';
+    case 'auth/cancelled-popup-request':
+      return 'A Google sign-in popup was already opening. Wait for it to finish, then try again.';
+    case 'auth/web-storage-unsupported':
+      return 'This browser is blocking the storage required for Google sign-in. Enable site data/cookies for this website and retry.';
     case 'auth/network-request-failed':
-      return 'Network error while connecting to Firebase. Check your internet connection and retry.';
+      return 'Network error while connecting to Firebase. Check your internet connection, VPN, or content blocker and retry.';
     default:
       return error instanceof Error && error.message
         ? error.message
