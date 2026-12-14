@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile,
   type User,
@@ -145,6 +147,15 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
+    let stillMounted = true;
+
+    // Complete any Google redirect fallback and surface redirect-time errors.
+    void getRedirectResult(auth).catch((err) => {
+      if (stillMounted) {
+        setAuthError(mapFirebaseAuthError(err));
+      }
+    });
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       authUidRef.current = user?.uid ?? null;
       setAuthUser(user);
@@ -156,7 +167,11 @@ export default function App() {
         setReminderSettings(DEFAULT_REMINDER_SETTINGS);
       }
     });
-    return unsubscribe;
+
+    return () => {
+      stillMounted = false;
+      unsubscribe();
+    };
   }, []);
 
   useEffect(() => {
@@ -567,6 +582,26 @@ export default function App() {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const code =
+        typeof err === 'object' &&
+        err !== null &&
+        'code' in err &&
+        typeof (err as { code: unknown }).code === 'string'
+          ? (err as { code: string }).code
+          : '';
+
+      // Some browsers block popups even after the user explicitly clicks the button.
+      // Fall back to Firebase's full-page OAuth redirect in that case.
+      if (code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectError) {
+          setAuthError(mapFirebaseAuthError(redirectError));
+          return;
+        }
+      }
+
       setAuthError(mapFirebaseAuthError(err));
     } finally {
       setAuthSubmitting(false);
