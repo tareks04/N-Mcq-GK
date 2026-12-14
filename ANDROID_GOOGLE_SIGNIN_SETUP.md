@@ -12,6 +12,22 @@ Project: `plasma-epoch-h6t0w`
 4. Open **Authentication → Sign-in method** and make sure **Google** is enabled.
 5. Download the updated `google-services.json` for the Android app after adding the fingerprints. Do not use a file downloaded before the SHA fingerprints were added.
 
+## Release signing key prepared for this repository
+
+A stable PKCS12 keystore has been generated for `com.medigk.prep`. Download the **MediGK Android Signing Kit** attached in the ChatGPT conversation. It contains:
+
+- `medigk-release.jks` — the signing keystore.
+- `ANDROID_KEYSTORE_BASE64.txt` — paste the full contents into the matching GitHub Actions secret.
+- `keystore-password.txt` — use this value for both the keystore password and key password.
+- `fingerprints.txt` — full certificate details.
+
+Register these two fingerprints on the Firebase Android app:
+
+- **SHA-1:** `4D:ED:C9:6F:1E:3A:BF:C1:7A:DB:37:B1:F8:B6:3A:B1:ED:6B:89:C8`
+- **SHA-256:** `27:E8:9D:BA:CF:4C:87:A9:B5:8D:6F:4D:1E:2E:D1:01:D4:2E:F1:2A:3B:33:4B:E9:1A:DC:C6:4E:E3:61:01:D4`
+
+Do not lose this signing kit. Every later Android update must be signed with the same keystore. Keep the ZIP private; never commit it to the public repository.
+
 ## Create one stable Android release signing key
 
 The previous CI workflow could generate a different temporary signing key on each run. Android Google Sign-In validates the APK certificate fingerprint, and Android also rejects an update signed with a different key. The workflow now requires one stable keystore.
