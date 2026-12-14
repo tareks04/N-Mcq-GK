@@ -72,7 +72,7 @@ export function Header({
             className="flex min-h-[44px] shrink-0 items-center gap-2 text-left whitespace-nowrap text-[#0F172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] sm:gap-2.5 dark:text-[#F1F5F9]"
           >
             <img
-              src="/app-logo.svg"
+              src={`${import.meta.env.BASE_URL}app-logo.svg`}
               alt=""
               aria-hidden="true"
               className="h-7 w-7 shrink-0 rounded-lg sm:h-8 sm:w-8"
