@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpenCheck, Menu, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 
 export type AppView =
   | 'chapters'
@@ -44,7 +44,7 @@ export function Header({
     <header className="sticky top-0 z-30 shrink-0 border-b border-[#E2E8F0] bg-[#FFFFFF] md:bg-[#FFFFFF]/95 md:backdrop-blur-sm dark:border-[#1E293B] dark:bg-[#131C2E] md:dark:bg-[#131C2E]/95">
       <div
         aria-hidden="true"
-        className="h-[max(env(safe-area-inset-top,0px),32px)] w-full bg-[#FFFFFF] md:hidden dark:bg-[#131C2E]"
+        className="h-[max(calc(env(safe-area-inset-top,0px)*0.6),19px)] w-full bg-[#FFFFFF] md:hidden dark:bg-[#131C2E]"
       />
       <div
         className={`mx-auto h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-8 sm:px-6 ${
@@ -71,7 +71,12 @@ export function Header({
             onClick={() => handleNav('chapters')}
             className="flex min-h-[44px] shrink-0 items-center gap-2 text-left whitespace-nowrap text-[#0F172A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] sm:gap-2.5 dark:text-[#F1F5F9]"
           >
-            <BookOpenCheck className="h-5 w-5 shrink-0 text-[#0D9488] dark:text-[#14B8A6]" aria-hidden="true" />
+            <img
+              src="/app-logo.svg"
+              alt=""
+              aria-hidden="true"
+              className="h-7 w-7 shrink-0 rounded-lg sm:h-8 sm:w-8"
+            />
             <span className="font-display text-base font-bold tracking-tight sm:text-lg">
               Medi GK Prep
             </span>

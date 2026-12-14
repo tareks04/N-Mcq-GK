@@ -1,23 +1,46 @@
 import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Bell,
+  BellOff,
   BookOpen,
+  CheckCircle2,
+  Flame,
   Moon,
   Play,
   Search,
   Sun,
+  X,
 } from 'lucide-react';
-import type { Chapter } from '../types/quiz';
+import type {
+  Chapter,
+  DailyStreakSummary,
+  StudyReminderSettings,
+} from '../types/quiz';
 import type {
   ChapterMasterySummary,
   OverallStudyMetrics,
 } from '../utils/quizEngine';
 import type { ThemeMode } from '../utils/storage';
+import {
+  buildStudyReminderCopy,
+  type BrowserNotificationPermissionState,
+} from '../utils/studyReminder';
 
 interface ChaptersHubProps {
   chapters: readonly Chapter[];
   chapterMastery: readonly ChapterMasterySummary[];
   metrics: OverallStudyMetrics;
+  dailyStreak: DailyStreakSummary;
+  reminderSettings: StudyReminderSettings;
+  notificationPermission: BrowserNotificationPermissionState;
+  showReminderBanner: boolean;
+  onToggleReminder: () => void;
+  onChangeReminderTime: (timeOfDay: string) => void;
+  onChangeDailyGoal: (dailyGoal: number) => void;
+  onTestReminder: () => void;
+  onDismissReminderBanner: () => void;
+  onQuickStartPractice: () => void;
   negativeMarking: boolean;
   onToggleNegativeMarking: () => void;
   theme: ThemeMode;
@@ -28,10 +51,22 @@ interface ChaptersHubProps {
   onOpenGlobalSearch: (query: string) => void;
 }
 
+const DAILY_GOAL_OPTIONS = [10, 20, 30, 50] as const;
+
 export function ChaptersHub({
   chapters,
   chapterMastery,
   metrics,
+  dailyStreak,
+  reminderSettings,
+  notificationPermission,
+  showReminderBanner,
+  onToggleReminder,
+  onChangeReminderTime,
+  onChangeDailyGoal,
+  onTestReminder,
+  onDismissReminderBanner,
+  onQuickStartPractice,
   negativeMarking,
   onToggleNegativeMarking,
   theme,
@@ -172,6 +207,202 @@ export function ChaptersHub({
           <div className="font-mono-num mt-0.5 text-lg font-semibold text-[#0F172A] md:mt-1 md:text-2xl dark:text-[#F1F5F9]">
             {metrics.unresolvedMistakesCount}
           </div>
+        </div>
+      </section>
+
+      {/* Active Study Reminder Banner */}
+      {showReminderBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-col gap-3 rounded-xl border border-[#0D9488]/40 bg-[#ECFDF5] px-4 py-3 sm:flex-row sm:items-center sm:justify-between dark:border-[#14B8A6]/40 dark:bg-[#134E4A]/35"
+        >
+          <div className="flex items-start gap-2.5">
+            <Bell className="mt-0.5 h-4 w-4 shrink-0 text-[#0D9488] dark:text-[#2DD4BF]" aria-hidden="true" />
+            <div>
+              <p className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+                {buildStudyReminderCopy(dailyStreak).title}
+              </p>
+              <p className="text-xs text-[#475569] dark:text-[#CBD5E1]">
+                {buildStudyReminderCopy(dailyStreak).body}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onQuickStartPractice}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#0D9488] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#0F766E] dark:bg-[#14B8A6] dark:text-[#0B1120] dark:hover:bg-[#2DD4BF]"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
+              <span>Practice Now</span>
+            </button>
+            <button
+              type="button"
+              onClick={onDismissReminderBanner}
+              aria-label="Dismiss reminder"
+              className="inline-flex min-h-[38px] min-w-[38px] items-center justify-center rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] text-[#475569] hover:text-[#0F172A] dark:border-[#334155] dark:bg-[#131C2E] dark:text-[#CBD5E1]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Daily Streak Tracker & Study Reminder Strip */}
+      <section
+        aria-label="Daily streak and study reminder"
+        className="flex flex-col divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0] bg-[#FFFFFF] lg:flex-row lg:items-center lg:justify-between lg:divide-x lg:divide-y-0 dark:divide-[#1E293B] dark:border-[#1E293B] dark:bg-[#131C2E]"
+      >
+        {/* Daily Streak & 7-Day Consistency */}
+        <div className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:p-4 lg:flex-1 lg:gap-5">
+          <div className="flex items-center gap-3">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${
+                dailyStreak.studiedToday
+                  ? 'bg-[#FFF7ED] text-[#EA580C] dark:bg-[#431407] dark:text-[#FB923C]'
+                  : dailyStreak.currentStreakDays > 0
+                    ? 'bg-[#FFFBEB] text-[#D97706] dark:bg-[#451A03]/50 dark:text-[#FBBF24]'
+                    : 'bg-[#F1F5F9] text-[#64748B] dark:bg-[#1B263B] dark:text-[#94A3B8]'
+              }`}
+            >
+              <Flame className="h-5 w-5" aria-hidden="true" />
+            </div>
+
+            <div>
+              <div className="flex items-baseline gap-2">
+                <span className="font-mono-num text-base font-bold text-[#0F172A] md:text-lg dark:text-[#F1F5F9]">
+                  {dailyStreak.currentStreakDays}{' '}
+                  {dailyStreak.currentStreakDays === 1 ? 'Day' : 'Days'} Streak
+                </span>
+                {dailyStreak.goalMetToday && (
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#16A34A] dark:text-[#22C55E]">
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    Goal Met
+                  </span>
+                )}
+              </div>
+              <p className="font-mono-num text-xs text-[#64748B] dark:text-[#94A3B8]">
+                Today: {dailyStreak.todayQuestions}/{dailyStreak.dailyGoalTarget} MCQs · Best:{' '}
+                {dailyStreak.longestStreakDays}d
+              </p>
+            </div>
+          </div>
+
+          <div
+            className="flex items-center justify-between gap-1.5 sm:justify-end"
+            aria-label="Last 7 days study activity"
+          >
+            {dailyStreak.last7Days.map((day) => {
+              const goalMet = day.count >= dailyStreak.dailyGoalTarget;
+              const hasActivity = day.count > 0;
+              return (
+                <div
+                  key={day.dateKey}
+                  title={`${day.shortLabel} (${day.dateKey}): ${day.count} MCQs`}
+                  className="flex flex-col items-center gap-1"
+                >
+                  <div
+                    className={`font-mono-num flex h-7 w-7 items-center justify-center rounded-md text-[11px] font-semibold transition-colors ${
+                      goalMet
+                        ? 'bg-[#0D9488] text-white dark:bg-[#14B8A6] dark:text-[#0B1120]'
+                        : hasActivity
+                          ? 'border border-[#0D9488]/60 bg-[#ECFDF5] text-[#0F766E] dark:border-[#14B8A6]/60 dark:bg-[#134E4A]/50 dark:text-[#2DD4BF]'
+                          : day.isToday
+                            ? 'border border-dashed border-[#94A3B8] bg-[#F8FAFC] text-[#475569] dark:border-[#475569] dark:bg-[#0B1120] dark:text-[#CBD5E1]'
+                            : 'bg-[#F1F5F9] text-[#94A3B8] dark:bg-[#1B263B] dark:text-[#64748B]'
+                    }`}
+                  >
+                    {hasActivity ? day.count : '0'}
+                  </div>
+                  <span
+                    className={`text-[10px] font-medium ${
+                      day.isToday
+                        ? 'font-semibold text-[#0D9488] dark:text-[#14B8A6]'
+                        : 'text-[#64748B] dark:text-[#94A3B8]'
+                    }`}
+                  >
+                    {day.isToday ? 'Today' : day.shortLabel.slice(0, 2)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Study Reminder Notification Controls */}
+        <div className="flex flex-col gap-2 p-3.5 sm:p-4 lg:min-w-[370px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={onToggleReminder}
+              aria-pressed={reminderSettings.enabled}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D9488] ${
+                reminderSettings.enabled
+                  ? 'border-[#0D9488] bg-[#ECFDF5] text-[#0F766E] dark:border-[#14B8A6] dark:bg-[#134E4A]/40 dark:text-[#2DD4BF]'
+                  : 'border-[#CBD5E1] bg-[#F8FAFC] text-[#0F172A] hover:border-[#0D9488] dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#F1F5F9]'
+              }`}
+            >
+              {reminderSettings.enabled ? (
+                <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>Reminder: {reminderSettings.enabled ? 'On' : 'Off'}</span>
+            </button>
+
+            <label htmlFor="study-reminder-time" className="sr-only">
+              Daily study reminder time
+            </label>
+            <input
+              id="study-reminder-time"
+              type="time"
+              value={reminderSettings.timeOfDay}
+              onChange={(e) => {
+                if (e.target.value) {
+                  onChangeReminderTime(e.target.value);
+                }
+              }}
+              aria-label="Daily study reminder time"
+              className="font-mono-num min-h-[40px] rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:border-[#0D9488] focus:outline-none dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+            />
+
+            <label htmlFor="daily-mcq-goal" className="sr-only">
+              Daily MCQ goal
+            </label>
+            <select
+              id="daily-mcq-goal"
+              value={reminderSettings.dailyGoal}
+              onChange={(e) => onChangeDailyGoal(Number(e.target.value))}
+              aria-label="Daily MCQ goal"
+              className="font-mono-num min-h-[40px] rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-medium text-[#0F172A] focus:border-[#0D9488] focus:outline-none dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#F1F5F9]"
+            >
+              {DAILY_GOAL_OPTIONS.map((goal) => (
+                <option key={goal} value={goal}>
+                  Goal: {goal}/day
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={onTestReminder}
+              className="min-h-[40px] rounded-lg border border-[#CBD5E1] bg-[#FFFFFF] px-3 py-1.5 text-xs font-semibold text-[#475569] transition-colors hover:border-[#0D9488] hover:text-[#0D9488] dark:border-[#334155] dark:bg-[#1B263B] dark:text-[#CBD5E1] dark:hover:border-[#14B8A6] dark:hover:text-[#14B8A6]"
+            >
+              Test Alert
+            </button>
+          </div>
+
+          <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+            {reminderSettings.enabled
+              ? notificationPermission === 'granted'
+                ? `Daily browser & in-app alert scheduled for ${reminderSettings.timeOfDay}.`
+                : notificationPermission === 'denied'
+                  ? `Browser alerts blocked — in-app study reminder active at ${reminderSettings.timeOfDay}.`
+                  : `In-app study reminder scheduled for ${reminderSettings.timeOfDay}.`
+              : 'Turn on reminders to get alerted when your daily study goal is pending.'}
+          </p>
         </div>
       </section>
 

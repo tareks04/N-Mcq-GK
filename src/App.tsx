@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ALL_QUESTIONS,
   CHAPTERS,
@@ -12,24 +12,36 @@ import type {
   QuizAttempt,
   QuizConfig,
   StudyProgress,
+  StudyReminderSettings,
 } from './types/quiz';
 import {
   applyAttemptToProgress,
   computeChapterMastery,
+  computeDailyStreakSummary,
   computeOverallMetrics,
   generateMockExamQuestions,
-  removeMistakeInProgress,
+  isInAppReminderDue,
   scoreQuizSession,
+  shouldTriggerStudyReminder,
+  toLocalDateKey,
   toggleBookmarkInProgress,
 } from './utils/quizEngine';
 import {
   clearProgress,
   loadProgress,
+  loadReminderSettings,
   loadTheme,
   saveProgress,
+  saveReminderSettings,
   saveTheme,
   type ThemeMode,
 } from './utils/storage';
+import {
+  dispatchBrowserStudyNotification,
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+  type BrowserNotificationPermissionState,
+} from './utils/studyReminder';
 import { Header, type AppView } from './components/Header';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ChaptersHub } from './components/ChaptersHub';
@@ -64,6 +76,13 @@ export default function App() {
 
   const [view, setView] = useState<AppView>(initialAutoConfig ? 'quiz' : 'chapters');
   const [progress, setProgress] = useState<StudyProgress>(() => loadProgress());
+  const [reminderSettings, setReminderSettings] = useState<StudyReminderSettings>(() =>
+    loadReminderSettings(),
+  );
+  const [notificationPermission, setNotificationPermission] =
+    useState<BrowserNotificationPermissionState>(() => getBrowserNotificationPermission());
+  const [testReminderVisible, setTestReminderVisible] = useState(false);
+  const [clockTick, setClockTick] = useState(() => Date.now());
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
   const [negativeMarking, setNegativeMarking] = useState<boolean>(true);
 
@@ -113,6 +132,53 @@ export default function App() {
     () => computeOverallMetrics(CHAPTERS, progress),
     [progress],
   );
+
+  const dailyStreak = useMemo(
+    () => computeDailyStreakSummary(progress, reminderSettings.dailyGoal, clockTick),
+    [progress, reminderSettings.dailyGoal, clockTick],
+  );
+
+  const reminderDueNow = useMemo(
+    () => isInAppReminderDue(reminderSettings, dailyStreak, clockTick),
+    [reminderSettings, dailyStreak, clockTick],
+  );
+
+  const updateReminderSettings = useCallback(
+    (updater: (prev: StudyReminderSettings) => StudyReminderSettings) => {
+      setReminderSettings((prev) => {
+        const next = updater(prev);
+        saveReminderSettings(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  const shouldDispatchReminder = useMemo(
+    () => shouldTriggerStudyReminder(reminderSettings, dailyStreak, clockTick),
+    [reminderSettings, dailyStreak, clockTick],
+  );
+
+  useEffect(() => {
+    const syncClock = () => setClockTick(Date.now());
+    const timer = window.setInterval(syncClock, 30000);
+    window.addEventListener('focus', syncClock);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncClock);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!shouldDispatchReminder) {
+      return;
+    }
+    const todayKey = toLocalDateKey(clockTick);
+    dispatchBrowserStudyNotification(dailyStreak);
+    updateReminderSettings((prev) =>
+      prev.lastNotifiedDate === todayKey ? prev : { ...prev, lastNotifiedDate: todayKey },
+    );
+  }, [shouldDispatchReminder, clockTick, dailyStreak, updateReminderSettings]);
 
   const mistakeQuestions = useMemo(
     () =>
@@ -265,16 +331,65 @@ export default function App() {
     [updateProgress],
   );
 
-  const handleResolveMistake = useCallback(
-    (questionId: string) => {
-      updateProgress((prev) => removeMistakeInProgress(prev, questionId));
-    },
-    [updateProgress],
-  );
-
   const handleResetProgress = useCallback(() => {
     setProgress(clearProgress());
   }, []);
+
+  const handleToggleReminder = useCallback(async () => {
+    if (reminderSettings.enabled) {
+      setTestReminderVisible(false);
+      updateReminderSettings((prev) => ({ ...prev, enabled: false }));
+      return;
+    }
+    const perm = await requestBrowserNotificationPermission();
+    setNotificationPermission(perm);
+    updateReminderSettings((prev) => ({
+      ...prev,
+      enabled: true,
+      lastDismissedDate: null,
+    }));
+  }, [reminderSettings.enabled, updateReminderSettings]);
+
+  const handleChangeReminderTime = useCallback(
+    (timeOfDay: string) => {
+      updateReminderSettings((prev) => ({
+        ...prev,
+        timeOfDay,
+        lastNotifiedDate: null,
+        lastDismissedDate: null,
+      }));
+    },
+    [updateReminderSettings],
+  );
+
+  const handleChangeDailyGoal = useCallback(
+    (dailyGoal: number) => {
+      updateReminderSettings((prev) => ({
+        ...prev,
+        dailyGoal,
+      }));
+    },
+    [updateReminderSettings],
+  );
+
+  const handleTestReminder = useCallback(async () => {
+    let perm = getBrowserNotificationPermission();
+    if (perm === 'default') {
+      perm = await requestBrowserNotificationPermission();
+    }
+    setNotificationPermission(perm);
+    dispatchBrowserStudyNotification(dailyStreak);
+    setTestReminderVisible(true);
+  }, [dailyStreak]);
+
+  const handleDismissReminderBanner = useCallback(() => {
+    setTestReminderVisible(false);
+    const todayKey = toLocalDateKey(Date.now());
+    updateReminderSettings((prev) => ({
+      ...prev,
+      lastDismissedDate: todayKey,
+    }));
+  }, [updateReminderSettings]);
 
   const navigateTopLevel = useCallback(
     (nextView: Exclude<AppView, 'quiz' | 'results'>) => {
@@ -310,6 +425,16 @@ export default function App() {
             chapters={CHAPTERS}
             chapterMastery={chapterMastery}
             metrics={overallMetrics}
+            dailyStreak={dailyStreak}
+            reminderSettings={reminderSettings}
+            notificationPermission={notificationPermission}
+            showReminderBanner={reminderDueNow || testReminderVisible}
+            onToggleReminder={handleToggleReminder}
+            onChangeReminderTime={handleChangeReminderTime}
+            onChangeDailyGoal={handleChangeDailyGoal}
+            onTestReminder={handleTestReminder}
+            onDismissReminderBanner={handleDismissReminderBanner}
+            onQuickStartPractice={handleQuickStartMock}
             negativeMarking={negativeMarking}
             onToggleNegativeMarking={() => setNegativeMarking((prev) => !prev)}
             theme={theme}
@@ -353,6 +478,8 @@ export default function App() {
             questions={lastAttemptQuestions}
             chapterById={CHAPTER_BY_ID}
             overallMetrics={overallMetrics}
+            mistakeIds={progress.mistakeIds}
+            mistakeStreaks={progress.mistakeStreaks}
             bookmarkIds={progress.bookmarkIds}
             onToggleBookmark={handleToggleBookmark}
             onRetryMistakes={handleStartMistakesQuiz}
@@ -401,11 +528,11 @@ export default function App() {
         {view === 'mistakes' && (
           <MistakesBookmarks
             mistakeQuestions={mistakeQuestions}
+            mistakeStreaks={progress.mistakeStreaks}
             bookmarkQuestions={bookmarkQuestions}
             chapterById={CHAPTER_BY_ID}
             onStartMistakesQuiz={handleStartMistakesQuiz}
             onStartBookmarksQuiz={handleStartBookmarksQuiz}
-            onResolveMistake={handleResolveMistake}
             onToggleBookmark={handleToggleBookmark}
           />
         )}

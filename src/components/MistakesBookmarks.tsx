@@ -1,25 +1,25 @@
 import { useState } from 'react';
-import { Bookmark, Check, Lightbulb, Play } from 'lucide-react';
+import { Bookmark, Lightbulb, Play } from 'lucide-react';
 import type { Chapter, McqQuestion } from '../types/quiz';
-import { OPTION_LABELS_BN } from '../utils/quizEngine';
+import { MISTAKE_CLEAR_STREAK_REQUIRED, OPTION_LABELS_BN } from '../utils/quizEngine';
 
 interface MistakesBookmarksProps {
   mistakeQuestions: readonly McqQuestion[];
+  mistakeStreaks: Record<string, number>;
   bookmarkQuestions: readonly McqQuestion[];
   chapterById: Record<number, Chapter>;
   onStartMistakesQuiz: (questionIds: string[]) => void;
   onStartBookmarksQuiz: (questionIds: string[]) => void;
-  onResolveMistake: (questionId: string) => void;
   onToggleBookmark: (questionId: string) => void;
 }
 
 export function MistakesBookmarks({
   mistakeQuestions,
+  mistakeStreaks,
   bookmarkQuestions,
   chapterById,
   onStartMistakesQuiz,
   onStartBookmarksQuiz,
-  onResolveMistake,
   onToggleBookmark,
 }: MistakesBookmarksProps) {
   const [activeTab, setActiveTab] = useState<'mistakes' | 'bookmarks'>('mistakes');
@@ -37,7 +37,7 @@ export function MistakesBookmarks({
             Mistakes &amp; Bookmarked MCQs
           </h1>
           <p className="mt-1 text-sm text-[#475569] dark:text-[#CBD5E1]">
-            Every wrong answer is saved here automatically until you solve it correctly in a quiz.
+            Every wrong answer stays here until you answer it correctly {MISTAKE_CLEAR_STREAK_REQUIRED} times in a row without any mistake in between.
           </p>
         </div>
 
@@ -109,6 +109,7 @@ export function MistakesBookmarks({
         <div className="space-y-3">
           {items.map((q) => {
             const chap = chapterById[q.chapterId];
+            const streak = Math.max(0, Math.min(MISTAKE_CLEAR_STREAK_REQUIRED - 1, mistakeStreaks[q.id] ?? 0));
             return (
               <article
                 key={q.id}
@@ -125,14 +126,26 @@ export function MistakesBookmarks({
 
                   <div className="flex items-center gap-2">
                     {activeTab === 'mistakes' ? (
-                      <button
-                        type="button"
-                        onClick={() => onResolveMistake(q.id)}
-                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#CBD5E1] px-3 py-1 text-xs font-semibold text-[#0F172A] hover:border-[#16A34A] hover:text-[#16A34A] dark:border-[#334155] dark:text-[#F1F5F9]"
+                      <div
+                        aria-label={`Recovery streak ${streak} of ${MISTAKE_CLEAR_STREAK_REQUIRED} consecutive correct answers`}
+                        className="inline-flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 text-xs font-semibold text-[#475569] dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#CBD5E1]"
                       >
-                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Mark Resolved</span>
-                      </button>
+                        <span className="flex items-center gap-1" aria-hidden="true">
+                          {[0, 1, 2].map((step) => (
+                            <span
+                              key={step}
+                              className={`h-2 w-3.5 rounded-xs ${
+                                step < streak
+                                  ? 'bg-[#16A34A] dark:bg-[#22C55E]'
+                                  : 'bg-[#CBD5E1] dark:bg-[#334155]'
+                              }`}
+                            />
+                          ))}
+                        </span>
+                        <span className="font-mono-num">
+                          {streak}/{MISTAKE_CLEAR_STREAK_REQUIRED} serial correct
+                        </span>
+                      </div>
                     ) : (
                       <button
                         type="button"

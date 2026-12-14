@@ -69,8 +69,36 @@ export interface QuestionStats {
 export interface StudyProgress {
   questionStats: Record<string, QuestionStats>;
   mistakeIds: string[];
+  mistakeStreaks: Record<string, number>;
   bookmarkIds: string[];
   attempts: QuizAttempt[];
+  studyActivityByDate: Record<string, number>;
+}
+
+export interface DailyDayActivity {
+  dateKey: string;
+  shortLabel: string;
+  count: number;
+  isToday: boolean;
+}
+
+export interface DailyStreakSummary {
+  currentStreakDays: number;
+  longestStreakDays: number;
+  studiedToday: boolean;
+  todayQuestions: number;
+  dailyGoalTarget: number;
+  goalMetToday: boolean;
+  totalActiveDays: number;
+  last7Days: DailyDayActivity[];
+}
+
+export interface StudyReminderSettings {
+  enabled: boolean;
+  timeOfDay: string;
+  dailyGoal: number;
+  lastNotifiedDate: string | null;
+  lastDismissedDate: string | null;
 }
 
 export interface ReadinessEvaluation {

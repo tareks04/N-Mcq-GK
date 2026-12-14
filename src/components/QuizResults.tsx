@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import type { Chapter, McqQuestion, QuizAttempt } from '../types/quiz';
 import {
+  MISTAKE_CLEAR_STREAK_REQUIRED,
   OPTION_LABELS_BN,
   formatDuration,
   type OverallStudyMetrics,
@@ -20,6 +21,8 @@ interface QuizResultsProps {
   questions: readonly McqQuestion[];
   chapterById: Record<number, Chapter>;
   overallMetrics: OverallStudyMetrics;
+  mistakeIds: readonly string[];
+  mistakeStreaks: Record<string, number>;
   bookmarkIds: readonly string[];
   onToggleBookmark: (questionId: string) => void;
   onRetryMistakes: (wrongQuestionIds: string[]) => void;
@@ -34,6 +37,8 @@ export function QuizResults({
   questions,
   chapterById,
   overallMetrics,
+  mistakeIds,
+  mistakeStreaks,
   bookmarkIds,
   onToggleBookmark,
   onRetryMistakes,
@@ -257,6 +262,8 @@ export function QuizResults({
             {filteredQuestions.map((q) => {
               const ans = answerByQId.get(q.id);
               const isBookmarked = bookmarkIds.includes(q.id);
+              const isInMistakes = mistakeIds.includes(q.id);
+              const streak = isInMistakes ? (mistakeStreaks[q.id] ?? 0) : 0;
               const chap = chapterById[q.chapterId];
 
               return (
@@ -271,6 +278,11 @@ export function QuizResults({
                       </span>
                       {chap && <span> · {chap.title}</span>}
                       {q.source && <span> · {q.source}</span>}
+                      {isInMistakes && (
+                        <span className="font-mono-num ml-1.5 font-semibold text-[#D97706] dark:text-[#FBBF24]">
+                          · Mistake streak {streak}/{MISTAKE_CLEAR_STREAK_REQUIRED}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -278,7 +290,9 @@ export function QuizResults({
                         ans.isCorrect ? (
                           <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#16A34A] dark:text-[#22C55E]">
                             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                            Correct
+                            {isInMistakes
+                              ? `Right (${streak}/${MISTAKE_CLEAR_STREAK_REQUIRED})`
+                              : 'Correct'}
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#DC2626] dark:text-[#F87171]">
