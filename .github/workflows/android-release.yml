@@ -26,6 +26,20 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Restore Firebase Android configuration
+        shell: bash
+        env:
+          FIREBASE_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -f android/app/google-services.json ]; then
+            if [ -z "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" ]; then
+              echo "::error::Missing FIREBASE_GOOGLE_SERVICES_JSON_BASE64. Register com.medigk.prep as an Android app in Firebase, add the release SHA-1, download google-services.json, and save its base64 content as this GitHub Actions secret."
+              exit 1
+            fi
+            printf '%s' "$FIREBASE_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          fi
+          python -m json.tool android/app/google-services.json > /dev/null
+
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
         with:
@@ -90,29 +104,17 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           KEYSTORE_PATH="${{ runner.temp }}/release-keystore.jks"
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
-            echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
-            echo "keystore_password=${KEYSTORE_PASS}" >> "$GITHUB_OUTPUT"
-            echo "key_alias=${KEY_ALIAS}" >> "$GITHUB_OUTPUT"
-            echo "key_password=${KEY_PASS}" >> "$GITHUB_OUTPUT"
-          else
-            # Generate an installable RSA-2048 signing keystore when repo secrets are not set
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_PATH" \
-              -storetype PKCS12 \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -alias medigkprep \
-              -storepass medigkprep123 \
-              -keypass medigkprep123 \
-              -dname "CN=Medi GK Prep, OU=Mobile, O=MediGK, L=Dhaka, ST=Dhaka, C=BD"
-            echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
-            echo "keystore_password=medigkprep123" >> "$GITHUB_OUTPUT"
-            echo "key_alias=medigkprep" >> "$GITHUB_OUTPUT"
-            echo "key_password=medigkprep123" >> "$GITHUB_OUTPUT"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASS" ]; then
+            echo "::error::Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD GitHub Actions secrets. A fresh signing key on every CI run breaks Android app upgrades and Google Sign-In SHA-1 validation."
+            exit 1
           fi
+
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+          keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASS" | grep -E 'SHA1:|SHA256:'
+          echo "keystore_path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+          echo "keystore_password=${KEYSTORE_PASS}" >> "$GITHUB_OUTPUT"
+          echo "key_alias=${KEY_ALIAS}" >> "$GITHUB_OUTPUT"
+          echo "key_password=${KEY_PASS}" >> "$GITHUB_OUTPUT"
 
       - name: Build signed release APK
         working-directory: android
