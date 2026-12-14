@@ -1,0 +1,113 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private student account metadata bound strictly to the authenticated Firebase UID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "phoneLabel": {
+          "type": "string",
+          "description": "Normalized phone number or provider label used for sign-in.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Student display name shown in the account menu.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": ["ownerId", "phoneLabel", "displayName", "createdAt", "updatedAt"]
+    },
+    "StudySyncState": {
+      "title": "Study Sync State",
+      "description": "Synced chapter-wise MCQ stats, mistakes, bookmarks, streak activity, recent attempts, and reminder settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who owns this synced state.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "questionStats": {
+          "type": "object",
+          "description": "Map of MCQ ID to attempt accuracy statistics."
+        },
+        "mistakeIds": {
+          "type": "array",
+          "description": "Ordered list of unresolved mistake MCQ IDs (max 900)."
+        },
+        "mistakeStreaks": {
+          "type": "object",
+          "description": "Map of unresolved mistake MCQ ID to consecutive correct review count (0-2)."
+        },
+        "bookmarkIds": {
+          "type": "array",
+          "description": "Ordered list of bookmarked MCQ IDs (max 900)."
+        },
+        "attempts": {
+          "type": "array",
+          "description": "Recent completed quiz and mock exam attempts (max 60)."
+        },
+        "studyActivityByDate": {
+          "type": "object",
+          "description": "Map of YYYY-MM-DD local date keys to answered MCQ counts."
+        },
+        "reminderSettings": {
+          "type": "object",
+          "description": "User reminder schedule, daily MCQ goal, and notification flags."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest sync write."
+        }
+      },
+      "required": [
+        "ownerId",
+        "questionStats",
+        "mistakeIds",
+        "mistakeStreaks",
+        "bookmarkIds",
+        "attempts",
+        "studyActivityByDate",
+        "reminderSettings",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only user profile document isolating phone/account identity."
+    },
+    "/users/{userId}/progress/{progressDocId}": {
+      "schema": {
+        "$ref": "#/entities/StudySyncState"
+      },
+      "description": "Synced cross-device MCQ study state stored at fixed document 'current'."
+    }
+  }
+}

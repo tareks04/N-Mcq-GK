@@ -5,6 +5,10 @@ const PROGRESS_STORAGE_KEY = 'medi_gk_progress_v1';
 const THEME_STORAGE_KEY = 'medi_gk_theme_v1';
 const REMINDER_STORAGE_KEY = 'medi_gk_reminder_v1';
 
+function scopedKey(base: string, uid?: string | null): string {
+  return uid ? `${base}_${uid}` : base;
+}
+
 export type ThemeMode = 'light' | 'dark';
 
 export const DEFAULT_REMINDER_SETTINGS: StudyReminderSettings = {
@@ -15,12 +19,12 @@ export const DEFAULT_REMINDER_SETTINGS: StudyReminderSettings = {
   lastDismissedDate: null,
 };
 
-export function loadProgress(): StudyProgress {
+export function loadProgress(uid?: string | null): StudyProgress {
   if (typeof window === 'undefined') {
     return INITIAL_PROGRESS;
   }
   try {
-    const raw = window.localStorage.getItem(PROGRESS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(scopedKey(PROGRESS_STORAGE_KEY, uid));
     if (!raw) {
       return INITIAL_PROGRESS;
     }
@@ -63,21 +67,21 @@ export function loadProgress(): StudyProgress {
   }
 }
 
-export function saveProgress(progress: StudyProgress): void {
+export function saveProgress(progress: StudyProgress, uid?: string | null): void {
   if (typeof window === 'undefined') {
     return;
   }
   try {
-    window.localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+    window.localStorage.setItem(scopedKey(PROGRESS_STORAGE_KEY, uid), JSON.stringify(progress));
   } catch {
     // Ignore storage quota issues safely
   }
 }
 
-export function clearProgress(): StudyProgress {
+export function clearProgress(uid?: string | null): StudyProgress {
   if (typeof window !== 'undefined') {
     try {
-      window.localStorage.removeItem(PROGRESS_STORAGE_KEY);
+      window.localStorage.removeItem(scopedKey(PROGRESS_STORAGE_KEY, uid));
     } catch {
       // Ignore storage errors
     }
@@ -85,12 +89,23 @@ export function clearProgress(): StudyProgress {
   return INITIAL_PROGRESS;
 }
 
-export function loadReminderSettings(): StudyReminderSettings {
+export function clearLegacyGuestProgress(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.removeItem(PROGRESS_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadReminderSettings(uid?: string | null): StudyReminderSettings {
   if (typeof window === 'undefined') {
     return DEFAULT_REMINDER_SETTINGS;
   }
   try {
-    const raw = window.localStorage.getItem(REMINDER_STORAGE_KEY);
+    const raw = window.localStorage.getItem(scopedKey(REMINDER_STORAGE_KEY, uid));
     if (!raw) {
       return DEFAULT_REMINDER_SETTINGS;
     }
@@ -117,12 +132,15 @@ export function loadReminderSettings(): StudyReminderSettings {
   }
 }
 
-export function saveReminderSettings(settings: StudyReminderSettings): void {
+export function saveReminderSettings(
+  settings: StudyReminderSettings,
+  uid?: string | null,
+): void {
   if (typeof window === 'undefined') {
     return;
   }
   try {
-    window.localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify(settings));
+    window.localStorage.setItem(scopedKey(REMINDER_STORAGE_KEY, uid), JSON.stringify(settings));
   } catch {
     // Ignore storage errors
   }

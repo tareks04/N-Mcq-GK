@@ -1,0 +1,180 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'phoneLabel', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'phoneLabel', 'displayName', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.phoneLabel is string
+        && data.phoneLabel.size() >= 1
+        && data.phoneLabel.size() <= 32
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReminderSettings(settings) {
+      return settings is map
+        && settings.keys().hasAll([
+          'enabled',
+          'timeOfDay',
+          'dailyGoal',
+          'lastNotifiedDate',
+          'lastDismissedDate'
+        ])
+        && settings.keys().hasOnly([
+          'enabled',
+          'timeOfDay',
+          'dailyGoal',
+          'lastNotifiedDate',
+          'lastDismissedDate'
+        ])
+        && settings.enabled is bool
+        && settings.timeOfDay is string
+        && settings.timeOfDay.size() == 5
+        && settings.timeOfDay.matches('^\\d{2}:\\d{2}$')
+        && settings.dailyGoal is int
+        && settings.dailyGoal >= 1
+        && settings.dailyGoal <= 500
+        && (settings.lastNotifiedDate == null || (settings.lastNotifiedDate is string && settings.lastNotifiedDate.size() <= 16))
+        && (settings.lastDismissedDate == null || (settings.lastDismissedDate is string && settings.lastDismissedDate.size() <= 16));
+    }
+
+    function isValidStudySyncState(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'questionStats',
+          'mistakeIds',
+          'mistakeStreaks',
+          'bookmarkIds',
+          'attempts',
+          'studyActivityByDate',
+          'reminderSettings',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'questionStats',
+          'mistakeIds',
+          'mistakeStreaks',
+          'bookmarkIds',
+          'attempts',
+          'studyActivityByDate',
+          'reminderSettings',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.questionStats is map
+        && data.questionStats.size() <= 900
+        && data.mistakeIds is list
+        && data.mistakeIds.size() <= 900
+        && (data.mistakeIds.size() == 0 || (data.mistakeIds[0] is string && data.mistakeIds[0].size() <= 64))
+        && data.mistakeStreaks is map
+        && data.mistakeStreaks.size() <= 900
+        && data.bookmarkIds is list
+        && data.bookmarkIds.size() <= 900
+        && (data.bookmarkIds.size() == 0 || (data.bookmarkIds[0] is string && data.bookmarkIds[0].size() <= 64))
+        && data.attempts is list
+        && data.attempts.size() <= 60
+        && (data.attempts.size() == 0 || data.attempts[0] is map)
+        && data.studyActivityByDate is map
+        && data.studyActivityByDate.size() <= 1095
+        && isValidReminderSettings(data.reminderSettings)
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'phoneLabel',
+          'displayName',
+          'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      match /progress/{progressDocId} {
+        allow get: if isValidId(userId)
+          && progressDocId == 'current'
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && progressDocId == 'current'
+          && isOwner(userId)
+          && isValidStudySyncState(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow update: if isValidId(userId)
+          && progressDocId == 'current'
+          && isOwner(userId)
+          && isValidStudySyncState(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'questionStats',
+            'mistakeIds',
+            'mistakeStreaks',
+            'bookmarkIds',
+            'attempts',
+            'studyActivityByDate',
+            'reminderSettings',
+            'updatedAt'
+          ])
+          && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+
+        allow delete: if false;
+      }
+    }
+  }
+}

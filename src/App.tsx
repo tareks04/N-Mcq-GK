@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
+import { auth, googleProvider } from './firebase';
+import {
   ALL_QUESTIONS,
   CHAPTERS,
   CHAPTER_BY_ID,
@@ -15,6 +25,7 @@ import type {
   StudyReminderSettings,
 } from './types/quiz';
 import {
+  INITIAL_PROGRESS,
   applyAttemptToProgress,
   computeChapterMastery,
   computeDailyStreakSummary,
@@ -27,6 +38,8 @@ import {
   toggleBookmarkInProgress,
 } from './utils/quizEngine';
 import {
+  DEFAULT_REMINDER_SETTINGS,
+  clearLegacyGuestProgress,
   clearProgress,
   loadProgress,
   loadReminderSettings,
@@ -37,12 +50,27 @@ import {
   type ThemeMode,
 } from './utils/storage';
 import {
+  mapFirebaseAuthError,
+  sanitizeStudyProgressForCloud,
+  validateAuthForm,
+  type AuthFormMode,
+} from './utils/phoneAuth';
+import {
+  ensureUserProfile,
+  extractPhoneLabelFromUser,
+  fetchUserStudySync,
+  saveUserStudySync,
+  subscribeUserStudySync,
+  type CloudUserProfile,
+} from './utils/cloudSync';
+import {
   dispatchBrowserStudyNotification,
   getBrowserNotificationPermission,
   requestBrowserNotificationPermission,
   type BrowserNotificationPermissionState,
 } from './utils/studyReminder';
 import { Header, type AppView } from './components/Header';
+import { LoginScreen } from './components/LoginScreen';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ChaptersHub } from './components/ChaptersHub';
 import { QuizRunner } from './components/QuizRunner';
@@ -74,10 +102,16 @@ function getInitialQuizFromUrl(): QuizConfig | null {
 export default function App() {
   const initialAutoConfig = useMemo(() => getInitialQuizFromUrl(), []);
 
+  const [authReady, setAuthReady] = useState(false);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [userProfile, setUserProfile] = useState<CloudUserProfile | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authSubmitting, setAuthSubmitting] = useState(false);
+
   const [view, setView] = useState<AppView>(initialAutoConfig ? 'quiz' : 'chapters');
-  const [progress, setProgress] = useState<StudyProgress>(() => loadProgress());
-  const [reminderSettings, setReminderSettings] = useState<StudyReminderSettings>(() =>
-    loadReminderSettings(),
+  const [progress, setProgress] = useState<StudyProgress>(INITIAL_PROGRESS);
+  const [reminderSettings, setReminderSettings] = useState<StudyReminderSettings>(
+    DEFAULT_REMINDER_SETTINGS,
   );
   const [notificationPermission, setNotificationPermission] =
     useState<BrowserNotificationPermissionState>(() => getBrowserNotificationPermission());
@@ -97,6 +131,126 @@ export default function App() {
   const [browseQuery, setBrowseQuery] = useState('');
   const mainRef = useRef<HTMLElement>(null);
 
+  const authUidRef = useRef<string | null>(null);
+  const progressRef = useRef<StudyProgress>(progress);
+  const reminderRef = useRef<StudyReminderSettings>(reminderSettings);
+  const pendingAuthProfileRef = useRef<{ phoneLabel?: string; displayName?: string } | null>(null);
+  const cloudSyncReadyRef = useRef(false);
+
+  progressRef.current = progress;
+  reminderRef.current = reminderSettings;
+
+  useEffect(() => {
+    saveTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      authUidRef.current = user?.uid ?? null;
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        cloudSyncReadyRef.current = false;
+        setUserProfile(null);
+        setProgress(INITIAL_PROGRESS);
+        setReminderSettings(DEFAULT_REMINDER_SETTINGS);
+      }
+    });
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const uid = authUser?.uid;
+    if (!authReady || !uid || !authUser) {
+      return;
+    }
+
+    let cancelled = false;
+    let unsubscribeSnapshot: (() => void) | null = null;
+    cloudSyncReadyRef.current = false;
+
+    const cachedProgress = loadProgress(uid);
+    const cachedReminder = loadReminderSettings(uid);
+    setProgress(cachedProgress);
+    setReminderSettings(cachedReminder);
+
+    const bootstrapSync = async () => {
+      try {
+        const overrides = pendingAuthProfileRef.current ?? undefined;
+        pendingAuthProfileRef.current = null;
+
+        const profile = await ensureUserProfile(authUser, overrides);
+        if (cancelled) return;
+        setUserProfile(profile);
+
+        const cloudData = await fetchUserStudySync(uid);
+        if (cancelled) return;
+
+        if (cloudData) {
+          setProgress(cloudData.progress);
+          setReminderSettings(cloudData.reminderSettings);
+          saveProgress(cloudData.progress, uid);
+          saveReminderSettings(cloudData.reminderSettings, uid);
+          clearLegacyGuestProgress();
+        } else {
+          const legacyGuest = loadProgress(null);
+          const hasLegacyData =
+            Object.keys(legacyGuest.questionStats).length > 0 ||
+            legacyGuest.attempts.length > 0 ||
+            legacyGuest.bookmarkIds.length > 0;
+          const seedProgress =
+            Object.keys(cachedProgress.questionStats).length > 0
+              ? cachedProgress
+              : hasLegacyData
+                ? sanitizeStudyProgressForCloud(legacyGuest)
+                : INITIAL_PROGRESS;
+          const seedReminder =
+            cachedReminder.enabled || cachedReminder.dailyGoal !== DEFAULT_REMINDER_SETTINGS.dailyGoal
+              ? cachedReminder
+              : loadReminderSettings(null);
+
+          setProgress(seedProgress);
+          setReminderSettings(seedReminder);
+          saveProgress(seedProgress, uid);
+          saveReminderSettings(seedReminder, uid);
+          await saveUserStudySync(uid, seedProgress, seedReminder);
+          clearLegacyGuestProgress();
+        }
+
+        if (cancelled) return;
+        cloudSyncReadyRef.current = true;
+
+        unsubscribeSnapshot = subscribeUserStudySync(
+          uid,
+          (remotePayload) => {
+            if (!remotePayload || cancelled) {
+              return;
+            }
+            setProgress(remotePayload.progress);
+            setReminderSettings(remotePayload.reminderSettings);
+            saveProgress(remotePayload.progress, uid);
+            saveReminderSettings(remotePayload.reminderSettings, uid);
+          },
+          (err) => {
+            console.error('Firestore live sync error:', err);
+          },
+        );
+      } catch (err) {
+        console.error('Failed to initialize user cloud sync:', err);
+      }
+    };
+
+    void bootstrapSync();
+
+    return () => {
+      cancelled = true;
+      cloudSyncReadyRef.current = false;
+      if (unsubscribeSnapshot) {
+        unsubscribeSnapshot();
+      }
+    };
+  }, [authReady, authUser]);
+
   const scrollToTop = useCallback(() => {
     if (mainRef.current) {
       mainRef.current.scrollTop = 0;
@@ -104,15 +258,30 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, []);
 
+  const persistCloudState = useCallback(
+    (nextProgress: StudyProgress, nextReminder: StudyReminderSettings) => {
+      const uid = authUidRef.current;
+      if (!uid || !cloudSyncReadyRef.current) {
+        return;
+      }
+      void saveUserStudySync(uid, nextProgress, nextReminder).catch((err) => {
+        console.error('Cloud sync write failed:', err);
+      });
+    },
+    [],
+  );
+
   const updateProgress = useCallback(
     (updater: (prev: StudyProgress) => StudyProgress) => {
       setProgress((prev) => {
         const next = updater(prev);
-        saveProgress(next);
+        const uid = authUidRef.current;
+        saveProgress(next, uid);
+        persistCloudState(next, reminderRef.current);
         return next;
       });
     },
-    [],
+    [persistCloudState],
   );
 
   const handleToggleTheme = useCallback(() => {
@@ -147,11 +316,13 @@ export default function App() {
     (updater: (prev: StudyReminderSettings) => StudyReminderSettings) => {
       setReminderSettings((prev) => {
         const next = updater(prev);
-        saveReminderSettings(next);
+        const uid = authUidRef.current;
+        saveReminderSettings(next, uid);
+        persistCloudState(progressRef.current, next);
         return next;
       });
     },
-    [],
+    [persistCloudState],
   );
 
   const shouldDispatchReminder = useMemo(
@@ -332,7 +503,87 @@ export default function App() {
   );
 
   const handleResetProgress = useCallback(() => {
-    setProgress(clearProgress());
+    const uid = authUidRef.current;
+    const cleared = clearProgress(uid);
+    setProgress(cleared);
+    persistCloudState(cleared, reminderRef.current);
+  }, [persistCloudState]);
+
+  const handlePhoneAuthSubmit = useCallback(
+    async (params: {
+      mode: AuthFormMode;
+      phone: string;
+      password: string;
+      confirmPassword: string;
+      displayName: string;
+    }) => {
+      setAuthError(null);
+      const validation = validateAuthForm(params);
+      if (!validation.ok) {
+        setAuthError(validation.error);
+        return;
+      }
+
+      setAuthSubmitting(true);
+      try {
+        if (params.mode === 'register') {
+          pendingAuthProfileRef.current = {
+            phoneLabel: validation.normalized.displayPhone,
+            displayName: validation.displayName,
+          };
+          const credential = await createUserWithEmailAndPassword(
+            auth,
+            validation.normalized.syntheticEmail,
+            validation.password,
+          );
+          if (validation.displayName) {
+            await updateProfile(credential.user, {
+              displayName: validation.displayName,
+            });
+          }
+        } else {
+          pendingAuthProfileRef.current = {
+            phoneLabel: validation.normalized.displayPhone,
+          };
+          await signInWithEmailAndPassword(
+            auth,
+            validation.normalized.syntheticEmail,
+            validation.password,
+          );
+        }
+      } catch (err) {
+        pendingAuthProfileRef.current = null;
+        setAuthError(mapFirebaseAuthError(err));
+      } finally {
+        setAuthSubmitting(false);
+      }
+    },
+    [],
+  );
+
+  const handleGoogleSignIn = useCallback(async () => {
+    setAuthError(null);
+    setAuthSubmitting(true);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+    } finally {
+      setAuthSubmitting(false);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    try {
+      await signOut(auth);
+      setActiveQuizConfig(null);
+      setLastAttempt(null);
+      setLastAttemptQuestions([]);
+      setTestReminderVisible(false);
+      setView('chapters');
+    } catch (err) {
+      console.error('Sign out failed:', err);
+    }
   }, []);
 
   const handleToggleReminder = useCallback(async () => {
@@ -403,6 +654,40 @@ export default function App() {
     [scrollToTop],
   );
 
+  if (!authReady) {
+    return (
+      <div className="flex min-h-[100dvh] flex-col bg-[#F8FAFC] text-[#0F172A] dark:bg-[#0B1120] dark:text-[#F1F5F9]">
+        <div
+          aria-hidden="true"
+          className="h-[max(calc(env(safe-area-inset-top,0px)*0.6),19px)] w-full bg-[#F8FAFC] md:hidden dark:bg-[#0B1120]"
+        />
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4">
+          <img src="/app-logo.svg" alt="" aria-hidden="true" className="h-12 w-12 rounded-xl" />
+          <p className="text-sm font-medium text-[#475569] dark:text-[#CBD5E1]">
+            Restoring your study account...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <LoginScreen
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        onPhoneAuthSubmit={handlePhoneAuthSubmit}
+        onGoogleSignIn={handleGoogleSignIn}
+        errorMessage={authError}
+        isSubmitting={authSubmitting}
+        onClearError={() => setAuthError(null)}
+      />
+    );
+  }
+
+  const accountLabel =
+    userProfile?.phoneLabel ?? extractPhoneLabelFromUser(authUser);
+
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#F8FAFC] text-[#0F172A] md:block md:h-auto md:min-h-screen md:overflow-visible dark:bg-[#0B1120] dark:text-[#F1F5F9]">
       <Header
@@ -410,6 +695,8 @@ export default function App() {
         onNavigate={navigateTopLevel}
         onQuickStartMock={handleQuickStartMock}
         mistakesCount={progress.mistakeIds.length}
+        userLabel={accountLabel}
+        onSignOut={handleSignOut}
       />
 
       <main

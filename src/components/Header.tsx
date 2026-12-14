@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Menu, X } from 'lucide-react';
+import { LogOut, Menu, X } from 'lucide-react';
 
 export type AppView =
   | 'chapters'
@@ -15,6 +15,8 @@ interface HeaderProps {
   onNavigate: (view: Exclude<AppView, 'quiz' | 'results'>) => void;
   onQuickStartMock: () => void;
   mistakesCount: number;
+  userLabel?: string;
+  onSignOut?: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: Exclude<AppView, 'quiz' | 'results'>; label: string }> = [
@@ -30,6 +32,8 @@ export function Header({
   onNavigate,
   onQuickStartMock,
   mistakesCount,
+  userLabel,
+  onSignOut,
 }: HeaderProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -47,7 +51,7 @@ export function Header({
         className="h-[max(calc(env(safe-area-inset-top,0px)*0.6),19px)] w-full bg-[#FFFFFF] md:hidden dark:bg-[#131C2E]"
       />
       <div
-        className={`mx-auto h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-8 sm:px-6 ${
+        className={`mx-auto h-14 max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-6 sm:px-6 ${
           isMobileQuiz ? 'hidden md:flex' : 'flex'
         }`}
       >
@@ -85,7 +89,7 @@ export function Header({
 
         <nav
           aria-label="Primary navigation"
-          className="hidden items-center gap-6 md:flex lg:gap-8"
+          className="hidden items-center gap-5 md:flex lg:gap-7"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeView === item.id;
@@ -112,6 +116,19 @@ export function Header({
         </nav>
 
         <div className="flex shrink-0 items-center gap-2">
+          {userLabel && onSignOut && (
+            <button
+              type="button"
+              onClick={onSignOut}
+              title={`Signed in as ${userLabel} — Click to sign out`}
+              aria-label={`Sign out (${userLabel})`}
+              className="hidden min-h-[44px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAFC] px-3 py-2 text-xs font-medium text-[#475569] transition-colors hover:border-[#0D9488] hover:text-[#0F172A] md:inline-flex dark:border-[#334155] dark:bg-[#0B1120] dark:text-[#CBD5E1] dark:hover:border-[#14B8A6] dark:hover:text-[#F1F5F9]"
+            >
+              <span className="font-mono-num max-w-[110px] truncate">{userLabel}</span>
+              <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -128,7 +145,7 @@ export function Header({
       {mobileMenuOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="border-t border-[#E2E8F0] bg-[#FFFFFF] px-4 py-2 md:hidden dark:border-[#1E293B] dark:bg-[#131C2E]"
+          className="border-t border-[#E2E8F0] bg-[#FFFFFF] px-4 py-2.5 md:hidden dark:border-[#1E293B] dark:bg-[#131C2E]"
         >
           <div className="grid grid-cols-2 gap-1.5">
             {NAV_ITEMS.map((item) => {
@@ -154,6 +171,25 @@ export function Header({
               );
             })}
           </div>
+
+          {userLabel && onSignOut && (
+            <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#E2E8F0] pt-2 dark:border-[#1E293B]">
+              <span className="font-mono-num truncate text-xs text-[#64748B] dark:text-[#94A3B8]">
+                Synced: {userLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onSignOut();
+                }}
+                className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-lg border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAFC] dark:border-[#334155] dark:text-[#F1F5F9] dark:hover:bg-[#1B263B]"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Sign Out</span>
+              </button>
+            </div>
+          )}
         </nav>
       )}
     </header>
